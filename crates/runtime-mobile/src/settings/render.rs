@@ -242,7 +242,12 @@ impl Settings {
          },
          Job::Submit(Field::Code(_))
          | Job::Press(
-            Press::PickFile | Press::OpenSite | Press::Measure | Press::CheckUpdates,
+            Press::PickFile
+            | Press::ExportBackup
+            | Press::ImportBackup
+            | Press::OpenSite
+            | Press::Measure
+            | Press::CheckUpdates,
          ) => Vec::new(),
          Job::Refresh
          | Job::Press(
