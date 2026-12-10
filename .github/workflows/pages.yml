@@ -18,12 +18,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: cachix/install-nix-action@v31
-      - uses: cachix/cachix-action@v16
+      - uses: cachix/install-nix-action@v32
+      - uses: cachix/cachix-action@v18
         continue-on-error: true
         with:
           name: sunbird
@@ -36,7 +36,7 @@ jobs:
           '
 
       - name: Checkout installer site
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: sunbird-tools/site
           path: installer-site
@@ -205,7 +205,7 @@ jobs:
           inputs.write_text(text)
           PY
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
 
@@ -221,7 +221,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: installer-site/dist
 
@@ -233,4 +233,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
