@@ -1,0 +1,179 @@
+name: build-installer-page
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: cachix/install-nix-action@v31
+      - uses: cachix/cachix-action@v16
+        continue-on-error: true
+        with:
+          name: sunbird
+
+      - name: Build Sunbird web artifacts
+        run: |
+          nix develop --command bash -euo pipefail -c '
+            nu scripts/site.nu web
+            node web/tools/bundle-plugins.ts
+          '
+
+      - name: Checkout installer site
+        uses: actions/checkout@v4
+        with:
+          repository: sunbird-tools/site
+          path: installer-site
+
+      - name: Copy modified Sunbird artifacts into installer site
+        run: |
+          rm -rf installer-site/src/pkg installer-site/public/plugins
+          mkdir -p installer-site/src installer-site/public
+          cp -R web/pkg installer-site/src/pkg
+          cp -R web/plugins installer-site/public/plugins
+          cp web/version.json installer-site/public/version.json
+          if [ -f web/discord.json ]; then
+            cp web/discord.json installer-site/public/discord.json
+          fi
+
+      - name: Configure GitHub Pages base path
+        working-directory: installer-site
+        run: |
+          cat > astro.config.ts <<'EOF'
+          import { defineConfig } from 'astro/config';
+
+          const repository = process.env.GITHUB_REPOSITORY?.split('/')[1];
+          const base = process.env.SITE_BASE || (repository ? `/${repository}/` : '/');
+
+          export default defineConfig({
+            site: process.env.SITE_URL,
+            base,
+            vite: {
+              worker: { format: 'es' },
+            },
+          });
+          EOF
+
+      - name: Configure Android-only installer page
+        working-directory: installer-site
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          base = Path("src/layouts/Base.astro")
+          text = base.read_text()
+          start = text.index("      <script is:inline>")
+          end = text.index("      </script>", start) + len("      </script>")
+          text = text[:start] + (
+              '      <script is:inline>document.documentElement.dataset.platform = "android";</script>'
+          ) + text[end:]
+          base.write_text(text)
+
+          page = Path("src/pages/index.astro")
+          text = page.read_text()
+          text = text.replace(
+              "import PlatformTabs from '../components/PlatformTabs.astro';\n",
+              "",
+          )
+          text = text.replace(
+              "import Platforms from '../components/Platforms.astro';\n",
+              "",
+          )
+          text = text.replace(
+              "import Contributors from '../components/Contributors.astro';\n",
+              "",
+          )
+          text = text.replace("      <PlatformTabs />\n", "")
+          text = text.replace("   <Platforms />\n", "")
+          text = text.replace("   <Contributors />\n", "")
+          text = text.replace(
+              "<style>\n",
+              "<style>\n#platform-tabs, [data-select-tab], .platforms, .contributors { display: none; }\n",
+              1,
+          )
+          page.write_text(text)
+
+          setup = Path("src/components/Setup.astro")
+          text = setup.read_text()
+          text = text.replace(
+              '<option value="replace" selected>Replace Discord</option>\n'
+              '               <option value="side">Alongside Discord</option>',
+              '<option value="side" selected>Alongside Discord</option>',
+          )
+          text = text.replace(
+              '<div class="field pkg-field" id="pkg-row" hidden>',
+              '<div class="field pkg-field" id="pkg-row">',
+          )
+          text = text.replace(
+              '<label for="pkg">Package name</label>',
+              '<label for="pkg">Android package name (change this)</label>',
+          )
+          setup.write_text(text)
+
+          inputs = Path("src/lib/inputs.ts")
+          text = inputs.read_text()
+          text = text.replace(
+              "  const bad = side && (!PACKAGE_NAME.test(name) || name === PACKAGE || name.length > 127);",
+              "  const bad = !PACKAGE_NAME.test(name) || name === PACKAGE || name.length > 127;",
+          )
+          text = text.replace(
+              '  const name = byId(\'pkg\', HTMLInputElement).value.trim();\n'
+              '  const side = byId(\'mode\', HTMLSelectElement).value === \'side\';',
+              '  const name = byId(\'pkg\', HTMLInputElement).value.trim();',
+          )
+          inputs.write_text(text)
+
+          page_script = Path("src/pages/index.astro")
+          text = page_script.read_text()
+          text = text.replace(
+              "   const target = mode.value === 'replace' ? PACKAGE : pkg.value.trim() || 'com.discord.phoenix';",
+              "   const target = pkg.value.trim() || 'com.discord.phoenix';",
+          )
+          page_script.write_text(text)
+          PY
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Build installer site
+        working-directory: installer-site
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          SITE_BASE: /${{ github.event.repository.name }}/
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: installer-site/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
