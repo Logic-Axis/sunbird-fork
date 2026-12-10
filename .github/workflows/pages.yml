@@ -146,6 +146,63 @@ jobs:
               "   const target = pkg.value.trim() || 'com.discord.phoenix';",
           )
           page_script.write_text(text)
+
+          assets = Path("src/lib/assets.ts")
+          assets.write_text(
+              "export function assetUrl(path: string): string {\n"
+              "  const base = import.meta.env.BASE_URL || '/';\n"
+              "  return `${base}${path.replace(/^\\/+/, '')}`;\n"
+              "}\n"
+          )
+
+          discord = Path("src/lib/discord.ts")
+          text = discord.read_text()
+          marker = "/** The ABIs with"
+          if marker in text:
+              text = text.replace(
+                  marker,
+                  "import { assetUrl } from './assets';\n\n" + marker,
+              )
+              replacements = {
+                  "'/plugins/libphoenix-android-arm64.so'":
+                      "assetUrl('/plugins/libphoenix-android-arm64.so')",
+                  "'/plugins/libshadowhook_nothing-arm64.so'":
+                      "assetUrl('/plugins/libshadowhook_nothing-arm64.so')",
+                  "'/plugins/libphoenix-android-armv7.so'":
+                      "assetUrl('/plugins/libphoenix-android-armv7.so')",
+                  "'/plugins/libshadowhook_nothing-armv7.so'":
+                      "assetUrl('/plugins/libshadowhook_nothing-armv7.so')",
+                  "'/plugins/frida-gadget-17.27.4-android-arm64.so.gz'":
+                      "assetUrl('/plugins/frida-gadget-17.27.4-android-arm64.so.gz')",
+                  "'/plugins/frida-bootstrap.js'":
+                      "assetUrl('/plugins/frida-bootstrap.js')",
+                  "'/plugins/frida-example.js'":
+                      "assetUrl('/plugins/frida-example.js')",
+                  "'/plugins/libphoenix-ios.dylib'":
+                      "assetUrl('/plugins/libphoenix-ios.dylib')",
+              }
+              for old, new in replacements.items():
+                  text = text.replace(old, new)
+          discord.write_text(text)
+
+          inputs = Path("src/lib/inputs.ts")
+          text = inputs.read_text()
+          imports = "import { assetUrl } from './assets';\n"
+          if imports not in text:
+              text = imports + text
+          text = text.replace(
+              "await fetchOk('/plugins/index.json', fresh)",
+              "await fetchOk(assetUrl('/plugins/index.json'), fresh)",
+          )
+          text = text.replace(
+              "fetchBytes(`/plugins/${name}.wasm`, fresh)",
+              "fetchBytes(assetUrl(`/plugins/${name}.wasm`), fresh)",
+          )
+          text = text.replace(
+              "fetchOk(`/plugins/${name}.js`, fresh)",
+              "fetchOk(assetUrl(`/plugins/${name}.js`), fresh)",
+          )
+          inputs.write_text(text)
           PY
 
       - uses: actions/setup-node@v4
