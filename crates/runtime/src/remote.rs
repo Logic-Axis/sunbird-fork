@@ -636,7 +636,7 @@ fn dispatch(req: &Request) -> Reply {
             selected.as_deref(),
          ) {
             Ok(backup) => ok_json(&backup),
-            Err(err) => err("500 Internal Server Error", &err.to_string()),
+            Err(backup_error) => err("500 Internal Server Error", &backup_error.to_string()),
          }
       },
       ("POST", "/backup/import") => {
@@ -644,10 +644,10 @@ fn dispatch(req: &Request) -> Reply {
             Ok(backup) => {
                match crate::backup::restore_backup(&backup, None) {
                   Ok(result) => ok_json(&result),
-                  Err(err) => err("500 Internal Server Error", &err.to_string()),
+                  Err(backup_error) => err("500 Internal Server Error", &backup_error.to_string()),
                }
             },
-            Err(err) => err("400 Bad Request", &err.to_string()),
+            Err(backup_error) => err("400 Bad Request", &backup_error.to_string()),
          }
       },
       ("GET", "/catalog") => catalog_state(),
